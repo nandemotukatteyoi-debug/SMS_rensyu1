@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>偽ログイン（フィッシング）仕組み体験シミュレーター</title>
+  <style>
+    :root {
+      --bg-page: #f4f6f9;
+      --bg-card: #ffffff;
+      --text-main: #1f2937;
+      --text-muted: #4b5563;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --danger: #dc2626;
+      --danger-bg: #fef2f2;
+      --warning-bg: #fef08a;
+      --warning-border: #ca8a04;
+      --success: #15803d;
+      --success-bg: #f0fdf4;
+      --border: #d1d5db;
+      --radius: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      font-size: 16px;
+      line-height: 1.6;
+      color: var(--text-main);
+      background-color: var(--bg-page);
+      -webkit-text-size-adjust: 100%;
+    }
+
+    /* 全体を縦フレックスにし、上部・下部固定バーと重ならない構造にする */
+    .app-shell {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 最上部固定の安全注意バナー */
+    .top-warning-banner {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background-color: #b91c1c;
+      color: #ffffff;
+      padding: 10px 14px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 16px;
+      line-height: 1.4;
+      border-bottom: 4px solid #facc15;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    }
+
+    /* タブナビゲーション */
+    .tab-nav {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      padding: 10px 10px 8px;
+      background-color: #e5e7eb;
+      border-bottom: 2px solid #cbd5e1;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 2px solid #94a3b8;
+      background-color: #ffffff;
+      color: #1e293b;
+      border-radius: 10px;
+      padding: 10px 4px;
+      min-height: 60px;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.3;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      transition: background-color 0.15s, border-color 0.15s, transform 0.1s;
+    }
+
+    .tab-btn:active {
+      transform: scale(0.98);
+    }
+
+    .tab-btn .tab-sub {
+      font-size: 16px;
+      font-weight: 500;
+    }
+
+    .tab-btn[aria-selected="true"] {
+      background-color: var(--primary);
+      border-color: #1e3a8a;
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(29, 78, 216, 0.35);
+    }
+
+    .tab-btn[data-tab="attacker"][aria-selected="true"] {
+      background-color: #111827;
+      border-color: #22c55e;
+      color: #4ade80;
+    }
+
+    .tab-btn[data-tab="tips"][aria-selected="true"] {
+      background-color: #0f766e;
+      border-color: #115e59;
+      color: #ffffff;
+    }
+
+    .badge {
+      display: inline-block;
+      margin-top: 2px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      background-color: #dc2626;
+      color: #ffffff;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    /* メインコンテンツエリア */
+    .main-content {
+      flex: 1;
+      width: 100%;
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 16px 14px 24px;
+    }
+
+    .tab-panel {
+      display: none;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    .panel-title {
+      margin: 0 0 14px;
+      font-size: 19px;
+      font-weight: 700;
+      color: #111827;
+      border-left: 5px solid var(--primary);
+      padding-left: 10px;
+    }
+
+    .card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 18px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+    }
+
+    /* タブ1：偽SMS風カード */
+    .sms-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #374151;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+
+    .sms-bubble {
+      background-color: #f1f5f9;
+      border: 2px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 14px;
+      font-size: 16px;
+    }
+
+    .sms-url-box {
+      display: block;
+      width: 100%;
+      margin-top: 10px;
+      padding: 12px;
+      background-color: #ffffff;
+      border: 2px dashed #dc2626;
+      border-radius: 8px;
+      color: #1d4ed8;
+      font-size: 16px;
+      font-weight: 700;
+      text-decoration: underline;
+      word-break: break-all;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .sms-note {
+      margin: 8px 0 0;
+      font-size: 16px;
+      color: #b91c1c;
+      font-weight: 700;
+    }
+
+    /* タブ1：偽ログインフォーム */
+    .fake-site-card {
+      border: 2px solid #93c5fd;
+      transition: box-shadow 0.3s, border-color 0.3s;
+    }
+
+    .fake-site-card.highlight {
+      border-color: #dc2626;
+      box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.25);
+    }
+
+    .fake-url-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background-color: #f3f4f6;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 14px;
+      font-size: 16px;
+      color: #b91c1c;
+      font-weight: 700;
+      word-break: break-all;
+    }
+
+    .fake-brand {
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    .fake-brand h2 {
+      margin: 0;
+      font-size: 21px;
+      color: #1e3a8a;
+    }
+
+    .fake-brand p {
+      margin: 4px 0 0;
+      font-size: 16px;
+      color: var(--text-muted);
+    }
+
+    .autofill-btn {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      background-color: #fef3c7;
+      color: #92400e;
+      border: 2px solid #f59e0b;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .autofill-btn:active {
+      background-color: #fde68a;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .form-input {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 12px;
+      font-size: 16px;
+      border: 2px solid #9ca3af;
+      border-radius: 8px;
+      background-color: #ffffff;
+      color: #111827;
+    }
+
+    .form-input:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.2);
+    }
+
+    .password-wrap {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    .password-wrap .form-input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .toggle-pw-btn {
+      min-width: 84px;
+      min-height: 48px;
+      padding: 0 10px;
+      border: 2px solid #6b7280;
+      border-radius: 8px;
+      background-color: #f3f4f6;
+      color: #111827;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .login-submit-btn {
+      width: 100%;
+      min-height: 54px;
+      padding: 12px;
+      background-color: var(--primary);
+      color: #ffffff;
+      border: none;
+      border-radius: 10px;
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .login-submit-btn:active {
+      background-color: var(--primary-hover);
+    }
+
+    .fake-error-box {
+      display: none;
+      margin-top: 16px;
+      padding: 14px;
+      background-color: var(--danger-bg);
+      border: 2px solid var(--danger);
+      border-radius: 10px;
+      color: #991b1b;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .fake-error-box.visible {
+      display: block;
+    }
+
+    .guide-next-box {
+      display: none;
+      margin-top: 14px;
+      padding: 14px;
+      background-color: #eff6ff;
+      border: 2px solid #2563eb;
+      border-radius: 10px;
+      color: #1e3a8a;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .guide-next-box.visible {
+      display: block;
+    }
+
+    .jump-attacker-btn {
+      margin-top: 10px;
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 14px;
+      background-color: #111827;
+      color: #4ade80;
+      border: 2px solid #22c55e;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* タブ2：攻撃者（加害者）モニター（ダークテーマ） */
+    .attacker-console {
+      background-color: #0b0f14;
+      color: #f3f4f6;
+      border: 2px solid #22c55e;
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+
+    .attacker-console .panel-title {
+      color: #4ade80;
+      border-left-color: #ef4444;
+    }
+
+    .console-status {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 10px 12px;
+      background-color: #111827;
+      border: 1px solid #374151;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 16px;
+    }
+
+    .status-live {
+      color: #4ade80;
+      font-weight: 700;
+    }
+
+    .status-count {
+      color: #f87171;
+      font-weight: 700;
+    }
+
+    .empty-log-box {
+      padding: 20px 14px;
+      text-align: center;
+      background-color: #161b22;
+      border: 1px dashed #4b5563;
+      border-radius: 10px;
+      color: #d1d5db;
+      font-size: 16px;
+    }
+
+    .log-card {
+      background-color: #161b22;
+      border: 2px solid #ef4444;
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+
+    .log-card-header {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #374151;
+      font-size: 16px;
+      color: #4ade80;
+      font-weight: 700;
+    }
+
+    .log-row {
+      margin-bottom: 10px;
+      font-size: 16px;
+    }
+
+    .log-label {
+      display: block;
+      color: #9ca3af;
+      font-size: 16px;
+    }
+
+    .log-value {
+      display: block;
+      color: #ffffff;
+      font-weight: 700;
+      word-break: break-all;
+    }
+
+    .raw-password-box {
+      margin-top: 4px;
+      padding: 8px 10px;
+      background-color: #450a0a;
+      border: 1px solid #f87171;
+      border-radius: 6px;
+      color: #fecaca;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      word-break: break-all;
+    }
+
+    .stuffing-btn {
+      width: 100%;
+      min-height: 52px;
+      margin-top: 8px;
+      padding: 10px 12px;
+      background-color: #991b1b;
+      color: #ffffff;
+      border: 2px solid #f87171;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+
+    .stuffing-btn:active {
+      background-color: #7f1d1d;
+    }
+
+    .stuffing-result {
+      display: none;
+      margin-top: 12px;
+      padding: 12px;
+      background-color: #052e16;
+      border: 1px solid #22c55e;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+
+    .stuffing-result.visible {
+      display: block;
+    }
+
+    .stuffing-line-ok {
+      color: #fca5a5;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .stuffing-warning {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #166534;
+      color: #fde047;
+      font-weight: 700;
+    }
+
+    /* タブ3：見破りポイント・対策 */
+    .tip-card {
+      background-color: #ffffff;
+      border: 2px solid #0d9488;
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+
+    .tip-check-label {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      cursor: pointer;
+    }
+
+    .tip-checkbox {
+      width: 26px;
+      height: 26px;
+      margin-top: 2px;
+      flex-shrink: 0;
+      accent-color: #0f766e;
+      cursor: pointer;
+    }
+
+    .tip-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: #0f766e;
+      margin: 0 0 6px;
+    }
+
+    .tip-desc {
+      margin: 0;
+      font-size: 16px;
+      color: #1f2937;
+    }
+
+    .tip-card.checked {
+      background-color: #f0fdfa;
+    }
+
+    /* 最下部固定の完全消去バー */
+    .bottom-fixed-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: 100;
+      background-color: #1f2937;
+      padding: 10px 14px;
+      border-top: 3px solid #9ca3af;
+      box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.2);
+    }
+
+    .bottom-inner {
+      max-width: 640px;
+      margin: 0 auto;
+    }
+
+    .wipe-status-msg {
+      display: none;
+      margin-bottom: 8px;
+      padding: 8px 12px;
+      background-color: #16a34a;
+      color: #ffffff;
+      border-radius: 8px;
+      text-align: center;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .wipe-status-msg.visible {
+      display: block;
+    }
+
+    .wipe-btn {
+      width: 100%;
+      min-height: 50px;
+      padding: 10px 16px;
+      background-color: #dc2626;
+      color: #ffffff;
+      border: 2px solid #fecaca;
+      border-radius: 10px;
+      font-size: 17px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .wipe-btn:active {
+      background-color: #b91c1c;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 最上部固定注意バナー -->
+    <header class="top-warning-banner" role="alert">
+      【教室の学習用シミュレーター】外部送信は行われません。本物のID・パスワードは絶対に入力しないでください
+    </header>
+
+    <!-- 3つのタブ切り替えボタン -->
+    <nav class="tab-nav" role="tablist" aria-label="画面切り替え">
+      <button type="button" class="tab-btn" id="tab-btn-victim" data-tab="victim" role="tab" aria-selected="true" aria-controls="panel-victim">
+        <span>① 利用者</span>
+        <span class="tab-sub">偽サイト体験</span>
+      </button>
+      <button type="button" class="tab-btn" id="tab-btn-attacker" data-tab="attacker" role="tab" aria-selected="false" aria-controls="panel-attacker">
+        <span>② 攻撃者</span>
+        <span class="tab-sub">奪取ログ <span id="log-count-badge" class="badge">0</span></span>
+      </button>
+      <button type="button" class="tab-btn" id="tab-btn-tips" data-tab="tips" role="tab" aria-selected="false" aria-controls="panel-tips">
+        <span>③ 見破り</span>
+        <span class="tab-sub">対策リスト</span>
+      </button>
+    </nav>
+
+    <!-- メイン表示領域 -->
+    <main class="main-content">
+      <!-- タブ1：利用者（被害者）画面 -->
+      <section id="panel-victim" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-victim">
+        <h1 class="panel-title">【利用者（被害者）画面】偽サイト体験</h1>
+
+        <!-- 偽SMSカード -->
+        <div class="card">
+          <div class="sms-header">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span>受信した架空の偽SMSメッセージ（例）</span>
+          </div>
+          <div class="sms-bubble">
+            <div>【緊急通知】アカウントの異常が検出されました。本人確認が完了しない場合、本日中に利用を停止します。下記より至急ログインしてください。</div>
+            <button type="button" id="sms-fake-link" class="sms-url-box">
+              https://example-bank-login-check.invalid
+            </button>
+            <p class="sms-note">※本物のサイトに見せかけた「偽サイトのURL」です（押すと下の偽ログイン画面へ移動します）</p>
+          </div>
+        </div>
+
+        <!-- 偽ログインフォームカード -->
+        <div id="fake-login-card" class="card fake-site-card">
+          <div class="fake-url-bar" aria-label="偽サイトのアドレス表示">
+            <span>⚠</span>
+            <span>https://example-bank-login-check.invalid</span>
+          </div>
+
+          <div class="fake-brand">
+            <h2>〇〇ネットサービス</h2>
+            <p>（学習用架空ログイン画面）</p>
+          </div>
+
+          <button type="button" id="autofill-btn" class="autofill-btn">
+            ダミー情報を自動入力（練習用データを入れる）
+          </button>
+
+          <form id="fake-login-form" autocomplete="off" novalidate>
+            <div class="form-group">
+              <label for="login-id" class="form-label">ログインID（メールアドレス）</label>
+              <input
+                type="email"
+                id="login-id"
+                name="sim_dummy_user"
+                class="form-input"
+                autocomplete="off"
+                placeholder="例：user_sample@example.com"
+              >
+            </div>
+
+            <div class="form-group">
+              <label for="login-pw" class="form-label">パスワード</label>
+              <div class="password-wrap">
+                <input
+                  type="password"
+                  id="login-pw"
+                  name="sim_dummy_pass"
+                  class="form-input"
+                  autocomplete="new-password"
+                  placeholder="パスワードを入力"
+                >
+                <button type="button" id="toggle-pw-btn" class="toggle-pw-btn" aria-label="パスワードを表示する">
+                  <svg id="eye-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                  <span id="toggle-pw-text">表示</span>
+                </button>
+              </div>
+            </div>
+
+            <button type="submit" class="login-submit-btn">ログイン</button>
+          </form>
+
+          <!-- 偽サイト側のダミーエラー演出 -->
+          <div id="fake-error-box" class="fake-error-box" role="status">
+            ただいまアクセスが集中しています。しばらくしてから再度お試しください
+          </div>
+
+          <!-- 授業案内 -->
+          <div id="guide-next-box" class="guide-next-box">
+            <div>今入力した情報が裏側でどう見えているか、【攻撃者画面】タブで確認してみましょう</div>
+            <button type="button" id="jump-attacker-btn" class="jump-attacker-btn">
+              【攻撃者画面】タブで確認する →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- タブ2：攻撃者（加害者）画面 -->
+      <section id="panel-attacker" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-attacker">
+        <div class="attacker-console">
+          <h1 class="panel-title">【攻撃者（加害者）画面】奪取ログ監視モニター</h1>
+
+          <div class="console-status">
+            <span class="status-live">● 監視モニター稼働中（メモリ内一時表示）</span>
+            <span class="status-count">奪取件数：<span id="console-count">0</span>件</span>
+          </div>
+
+          <div id="captured-logs-container">
+            <div class="empty-log-box">
+              まだ奪取データはありません。<br>
+              「① 利用者」タブでダミー情報を入力し「ログイン」を押すと、ここにリアルタイムで記録が表示されます。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- タブ3：見破りポイント・対策 -->
+      <section id="panel-tips" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-tips">
+        <h1 class="panel-title">【見破りポイント・対策】</h1>
+
+        <div class="tip-card">
+          <label class="tip-check-label">
+            <input type="checkbox" class="tip-checkbox">
+            <div>
+              <h2 class="tip-title">1. リンクから直接開かない</h2>
+              <p class="tip-desc">
+                SMSやメールに書かれたURLは押さず、いつも使っている「公式アプリ」や自分で登録した「ブックマーク（お気に入り）」から開き直して確認しましょう。
+              </p>
+            </div>
+          </label>
+        </div>
+
+        <div class="tip-card">
+          <label class="tip-check-label">
+            <input type="checkbox" class="tip-checkbox">
+            <div>
+              <h2 class="tip-title">2. URLを確認する</h2>
+              <p class="tip-desc">
+                今回の偽URLは「example-bank-login-check.invalid」のように本物とは異なる住所でした。入力する前に必ずアドレス欄の文字を確認しましょう。
+              </p>
+            </div>
+          </label>
+        </div>
+
+        <div class="tip-card">
+          <label class="tip-check-label">
+            <input type="checkbox" class="tip-checkbox">
+            <div>
+              <h2 class="tip-title">3. パスワードを使い回さずパスキー・二段階認証を使う</h2>
+              <p class="tip-desc">
+                他社サービスとパスワードが同じだと、1か所漏れただけで芋づる式に悪用されます。パスワードを分けて「二段階認証」や「パスキー（顔・指紋認証）」を設定しましょう。
+              </p>
+            </div>
+          </label>
+        </div>
+      </section>
+    </main>
+
+    <!-- 最下部固定の完全消去バー -->
+    <footer class="bottom-fixed-bar">
+      <div class="bottom-inner">
+        <div id="wipe-status-msg" class="wipe-status-msg" role="status">
+          データを完全に抹消しました
+        </div>
+        <button type="button" id="wipe-all-btn" class="wipe-btn">
+          全データ完全消去（初期化）
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // メモリ上のみで一時保持する配列（外部送信・ブラウザ保存領域は一切使用しない）
+      var capturedLogs = [];
+
+      // DOM要素の取得
+      var tabButtons = document.querySelectorAll(".tab-btn");
+      var tabPanels = document.querySelectorAll(".tab-panel");
+      var logCountBadge = document.getElementById("log-count-badge");
+      var consoleCount = document.getElementById("console-count");
+
+      var smsFakeLink = document.getElementById("sms-fake-link");
+      var fakeLoginCard = document.getElementById("fake-login-card");
+      var autofillBtn = document.getElementById("autofill-btn");
+      var fakeLoginForm = document.getElementById("fake-login-form");
+      var loginIdInput = document.getElementById("login-id");
+      var loginPwInput = document.getElementById("login-pw");
+      var togglePwBtn = document.getElementById("toggle-pw-btn");
+      var togglePwText = document.getElementById("toggle-pw-text");
+      var fakeErrorBox = document.getElementById("fake-error-box");
+      var guideNextBox = document.getElementById("guide-next-box");
+      var jumpAttackerBtn = document.getElementById("jump-attacker-btn");
+
+      var capturedLogsContainer = document.getElementById("captured-logs-container");
+      var tipCheckboxes = document.querySelectorAll(".tip-checkbox");
+      var wipeAllBtn = document.getElementById("wipe-all-btn");
+      var wipeStatusMsg = document.getElementById("wipe-status-msg");
+
+      // タブ切り替え処理
+      function switchTab(targetName) {
+        tabButtons.forEach(function (btn) {
+          var isSelected = btn.getAttribute("data-tab") === targetName;
+          btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+        });
+
+        tabPanels.forEach(function (panel) {
+          var isTarget = panel.id === "panel-" + targetName;
+          if (isTarget) {
+            panel.classList.add("active");
+          } else {
+            panel.classList.remove("active");
+          }
+        });
+
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+
+      tabButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          switchTab(btn.getAttribute("data-tab"));
+        });
+      });
+
+      // 偽SMS内のURLをタップした時の演出
+      smsFakeLink.addEventListener("click", function () {
+        fakeLoginCard.classList.add("highlight");
+        fakeLoginCard.scrollIntoView({ behavior: "smooth", block: "center" });
+        setTimeout(function () {
+          fakeLoginCard.classList.remove("highlight");
+        }, 1600);
+      });
+
+      // ダミー情報自動入力
+      autofillBtn.addEventListener("click", function () {
+        loginIdInput.value = "user_sample@example.com";
+        loginPwInput.value = "MyPass2026!";
+        wipeStatusMsg.classList.remove("visible");
+      });
+
+      // パスワード表示・非表示切り替え
+      togglePwBtn.addEventListener("click", function () {
+        var isHidden = loginPwInput.type === "password";
+        loginPwInput.type = isHidden ? "text" : "password";
+        togglePwText.textContent = isHidden ? "隠す" : "表示";
+        togglePwBtn.setAttribute("aria-label", isHidden ? "パスワードを隠す" : "パスワードを表示する");
+      });
+
+      // 使用ブラウザ・端末名の簡易判定（外部通信なし）
+      function detectBrowserName() {
+        var ua = navigator.userAgent || "";
+        var os = "PC・その他";
+        if (/Android/i.test(ua)) {
+          os = "Androidスマホ";
+        } else if (/iPhone|iPad|iPod/i.test(ua)) {
+          os = "iPhone / iPad";
+        } else if (/Windows/i.test(ua)) {
+          os = "Windowsパソコン";
+        } else if (/Mac/i.test(ua)) {
+          os = "Macパソコン";
+        }
+
+        var browser = "Webブラウザ";
+        if (/Edg/i.test(ua)) {
+          browser = "Microsoft Edge";
+        } else if (/Chrome/i.test(ua) && !/Edg/i.test(ua)) {
+          browser = "Google Chrome";
+        } else if (/Safari/i.test(ua) && !/Chrome/i.test(ua)) {
+          browser = "Safari";
+        } else if (/Firefox/i.test(ua)) {
+          browser = "Firefox";
+        }
+
+        return os + " / " + browser;
+      }
+
+      // 現在時刻フォーマット
+      function formatNow() {
+        var d = new Date();
+        var pad = function (n) { return String(n).padStart(2, "0"); };
+        return d.getFullYear() + "/" + pad(d.getMonth() + 1) + "/" + pad(d.getDate()) + " " +
+          pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+      }
+
+      // タブ2（攻撃者画面）のログ一覧を再描画（textContentを使い安全に表示）
+      function renderLogs() {
+        logCountBadge.textContent = String(capturedLogs.length);
+        consoleCount.textContent = String(capturedLogs.length);
+        capturedLogsContainer.textContent = "";
+
+        if (capturedLogs.length === 0) {
+          var emptyDiv = document.createElement("div");
+          emptyDiv.className = "empty-log-box";
+          emptyDiv.textContent = "まだ奪取データはありません。「① 利用者」タブでダミー情報を入力し「ログイン」を押すと、ここにリアルタイムで記録が表示されます。";
+          capturedLogsContainer.appendChild(emptyDiv);
+          return;
+        }
+
+        capturedLogs.forEach(function (entry, index) {
+          var card = document.createElement("div");
+          card.className = "log-card";
+
+          var header = document.createElement("div");
+          header.className = "log-card-header";
+          var titleSpan = document.createElement("span");
+          titleSpan.textContent = "奪取データ #" + (capturedLogs.length - index);
+          var timeSpan = document.createElement("span");
+          timeSpan.textContent = entry.timestamp;
+          header.appendChild(titleSpan);
+          header.appendChild(timeSpan);
+
+          var idRow = document.createElement("div");
+          idRow.className = "log-row";
+          var idLabel = document.createElement("span");
+          idLabel.className = "log-label";
+          idLabel.textContent = "ログインID（メールアドレス）：";
+          var idValue = document.createElement("span");
+          idValue.className = "log-value";
+          idValue.textContent = entry.id;
+          idRow.appendChild(idLabel);
+          idRow.appendChild(idValue);
+
+          var pwRow = document.createElement("div");
+          pwRow.className = "log-row";
+          var pwLabel = document.createElement("span");
+          pwLabel.className = "log-label";
+          pwLabel.textContent = "生パスワード（伏せ字なしで筒抜け）：";
+          var pwValue = document.createElement("div");
+          pwValue.className = "raw-password-box";
+          pwValue.textContent = entry.password;
+          pwRow.appendChild(pwLabel);
+          pwRow.appendChild(pwValue);
+
+          var uaRow = document.createElement("div");
+          uaRow.className = "log-row";
+          var uaLabel = document.createElement("span");
+          uaLabel.className = "log-label";
+          uaLabel.textContent = "端末・使用ブラウザ名：";
+          var uaValue = document.createElement("span");
+          uaValue.className = "log-value";
+          uaValue.textContent = entry.browser;
+          uaRow.appendChild(uaLabel);
+          uaRow.appendChild(uaValue);
+
+          var stuffingBtn = document.createElement("button");
+          stuffingBtn.type = "button";
+          stuffingBtn.className = "stuffing-btn";
+          stuffingBtn.textContent = "このID・パスワードで他社サイトへ自動ログインを試行（リスト型攻撃シミュレーション）";
+
+          var resultBox = document.createElement("div");
+          resultBox.className = "stuffing-result" + (entry.simulated ? " visible" : "");
+
+          var res1 = document.createElement("div");
+          res1.className = "stuffing-line-ok";
+          res1.textContent = "▶ 〇〇通販：ログイン成功！（勝手な買い物・住所閲覧が可能）";
+
+          var res2 = document.createElement("div");
+          res2.className = "stuffing-line-ok";
+          res2.textContent = "▶ 〇〇SNS：ログイン成功！（乗っ取り・友人への詐欺送信が可能）";
+
+          var resWarn = document.createElement("div");
+          resWarn.className = "stuffing-warning";
+          resWarn.textContent = "※パスワードを使い回していると、1か所騙されただけで他のサービスも次々突破されます！";
+
+          resultBox.appendChild(res1);
+          resultBox.appendChild(res2);
+          resultBox.appendChild(resWarn);
+
+          stuffingBtn.addEventListener("click", function () {
+            entry.simulated = true;
+            resultBox.classList.add("visible");
+          });
+
+          card.appendChild(header);
+          card.appendChild(idRow);
+          card.appendChild(pwRow);
+          card.appendChild(uaRow);
+          card.appendChild(stuffingBtn);
+          card.appendChild(resultBox);
+
+          capturedLogsContainer.appendChild(card);
+        });
+      }
+
+      // 偽ログインフォーム送信時の処理
+      fakeLoginForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        wipeStatusMsg.classList.remove("visible");
+
+        var idVal = loginIdInput.value.trim();
+        var pwVal = loginPwInput.value;
+
+        if (!idVal || !pwVal) {
+          alert("「ダミー情報を自動入力」ボタンを押すか、練習用のIDとパスワードを入力してください。");
+          return;
+        }
+
+        // メモリ上の配列にのみ一時記録
+        capturedLogs.unshift({
+          timestamp: formatNow(),
+          id: idVal,
+          password: pwVal,
+          browser: detectBrowserName(),
+          simulated: false
+        });
+
+        renderLogs();
+
+        // 被害者には気づかせないダミーエラーと案内を表示
+        fakeErrorBox.classList.add("visible");
+        guideNextBox.classList.add("visible");
+      });
+
+      // 案内ボタンから攻撃者画面へ遷移
+      jumpAttackerBtn.addEventListener("click", function () {
+        switchTab("attacker");
+      });
+
+      // タブ3チェックボックスの見た目連動
+      tipCheckboxes.forEach(function (checkbox) {
+        checkbox.addEventListener("change", function () {
+          var card = checkbox.closest(".tip-card");
+          if (card) {
+            if (checkbox.checked) {
+              card.classList.add("checked");
+            } else {
+              card.classList.remove("checked");
+            }
+          }
+        });
+      });
+
+      // 最下部「全データ完全消去（初期化）」ボタン
+      wipeAllBtn.addEventListener("click", function () {
+        capturedLogs.length = 0;
+
+        loginIdInput.value = "";
+        loginPwInput.value = "";
+        loginPwInput.type = "password";
+        togglePwText.textContent = "表示";
+        togglePwBtn.setAttribute("aria-label", "パスワードを表示する");
+
+        fakeErrorBox.classList.remove("visible");
+        guideNextBox.classList.remove("visible");
+
+        tipCheckboxes.forEach(function (checkbox) {
+          checkbox.checked = false;
+          var card = checkbox.closest(".tip-card");
+          if (card) {
+            card.classList.remove("checked");
+          }
+        });
+
+        renderLogs();
+        wipeStatusMsg.classList.add("visible");
+      });
+    })();
+  </script>
+</body>
+</html>
